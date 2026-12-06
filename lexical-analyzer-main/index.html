@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lexical Analyzer — DFA-Based Token Scanner</title>
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <!-- ══════════════════════════════════════
+       HEADER — logo, başlık, sekme navigasyonu
+  ══════════════════════════════════════ -->
+  <header class="app-header">
+    <div class="header-left">
+      <span class="logo">⬡</span>
+      <div>
+        <h1>Lexical Analyzer</h1>
+        <p class="subtitle">DFA-Based Token Scanner &mdash; Formal Languages &amp; Automata</p>
+      </div>
+    </div>
+    <nav class="tab-nav">
+      <button class="tab-btn active" data-tab="editor">✏️ Editor</button>
+      <button class="tab-btn"        data-tab="dfa">🔵 DFA Diagram</button>
+      <button class="tab-btn"        data-tab="stats">📊 Statistics</button>
+    </nav>
+  </header>
+
+  <!-- ══════════════════════════════════════
+       MAIN CONTENT
+  ══════════════════════════════════════ -->
+  <main class="app-main">
+
+    <!-- ─── TAB 1: EDITOR ─────────────── -->
+    <section id="tab-editor" class="tab-content active">
+      <div class="editor-layout">
+
+        <!-- SOL: Kod yazma alanı -->
+        <div class="pane pane-editor">
+          <div class="pane-header">
+            <span class="pane-title">Source Code</span>
+            <div class="pane-actions">
+              <!-- Gizli dosya input'u; btn-load-file ile tetiklenir -->
+              <input type="file" id="file-input" accept=".txt,.json" style="display:none" />
+              <button class="btn btn-ghost" id="btn-load-file">📂 Open File</button>
+              <button class="btn btn-ghost" id="btn-clear-editor">🗑 Clear</button>
+            </div>
+          </div>
+
+          <!-- Satır numaralı editör -->
+          <div class="editor-wrapper">
+            <div class="line-numbers" id="line-numbers">1</div>
+            <textarea
+              id="source-editor"
+              class="source-editor"
+              spellcheck="false"
+              placeholder="Enter your source code here or load it from a file..."
+            >int x = 5;
+float oran = 3.14;
+
+if (x > 3) {
+    x = x + 1;
+    print(x);
+} else {
+    x = 0;
+}
+
+while (x < 100) {
+    x = x * 2;
+}
+
+return x;</textarea>
+          </div>
+
+          <!-- ── Araç çubuğu: playback kontrolleri ──
+               Analyze = play/pause toggle
+               Geri / İleri = adım adım gezinti
+               Reset = durumu ve görünümü temizle -->
+          <div class="editor-toolbar">
+
+            <!-- Play / Pause toggling butonu -->
+            <button class="btn btn-primary"   id="btn-analyze">▶ Analyze</button>
+
+            <!-- Manuel adım gezintisi -->
+            <button class="btn btn-secondary" id="btn-back"   title="Go back one step">◀ Back</button>
+            <button class="btn btn-secondary" id="btn-forward" title="Bir adım ilerle">Next ▶</button>
+
+            <!-- Resetma -->
+            <button class="btn btn-ghost"     id="btn-reset">↺ Reset</button>
+
+            <!-- Hız ayarı -->
+            <div class="speed-control">
+              <label for="speed-slider">Speed:</label>
+              <input type="range" id="speed-slider" min="100" max="1500" value="600" step="100" />
+              <span id="speed-label">600ms</span>
+            </div>
+          </div>
+
+          <!-- Analiz ilerleme çubuğu -->
+          <div class="progress-bar">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+        </div>
+
+        <!-- SAĞ: Sonuç panelleri -->
+        <div class="pane-results">
+
+          <!-- Anlık DFA durumu göstergesi -->
+          <div class="pane pane-state">
+            <div class="pane-header">
+              <span class="pane-title">Current DFA State</span>
+              <button class="btn btn-ghost btn-sm" id="btn-export-json">💾 Export JSON</button>
+            </div>
+            <div class="state-grid">
+              <div class="state-item">
+                <span class="state-label">Current State</span>
+                <span class="state-value badge-blue"  id="st-state">START</span>
+              </div>
+              <div class="state-item">
+                <span class="state-label">Character Read</span>
+                <span class="state-value badge-mono"  id="st-char">—</span>
+              </div>
+              <div class="state-item">
+                <span class="state-label">Accumulated Lexeme</span>
+                <span class="state-value badge-mono"  id="st-lexeme">—</span>
+              </div>
+              <div class="state-item">
+                <span class="state-label">Generated Token</span>
+                <span class="state-value badge-green" id="st-token">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Üretilen tokenların renkli chip gösterimi -->
+          <div class="pane pane-tokens">
+            <div class="pane-header">
+              <span class="pane-title">Token List</span>
+              <span class="badge badge-count" id="token-count">0 token</span>
+            </div>
+            <div class="token-chips" id="token-chips">
+              <span class="placeholder-text">Start the analysis...</span>
+            </div>
+          </div>
+
+          <!-- DFA adım adım geçiş logu -->
+          <div class="pane pane-log">
+            <div class="pane-header">
+              <span class="pane-title">DFA Step Log</span>
+              <button class="btn btn-ghost btn-sm" id="btn-clear-log">Clear</button>
+            </div>
+            <div class="step-log" id="step-log">
+              <span class="placeholder-text">—</span>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── TAB 2: DFA DIAGRAM ──────── -->
+    <section id="tab-dfa" class="tab-content">
+      <div class="dfa-page">
+
+        <!-- SVG diyagramı — dfa-diagram.js tarafından çizilir -->
+        <div class="pane pane-dfa-diagram">
+          <div class="pane-header">
+            <span class="pane-title">DFA State Transition Diagram</span>
+            <span class="hint-text">You can click the nodes</span>
+          </div>
+
+          <!-- Diyagram SVG alanı -->
+          <div id="dfa-svg-container"></div>
+
+          <!-- ── DFA sekmesi araç çubuğu ──────────────────
+               Editördekiyle tamamen senkron çalışır.
+               Aynı playback fonksiyonlarını ui.js üzerinden çağırır. -->
+          <div class="editor-toolbar dfa-toolbar">
+
+            <!-- Play / Pause toggle -->
+            <button class="btn btn-primary"   id="dfa-btn-analyze">▶ Analyze</button>
+
+            <!-- Manuel adım gezintisi -->
+            <button class="btn btn-secondary" id="dfa-btn-back"    title="Go back one step">◀ Back</button>
+            <button class="btn btn-secondary" id="dfa-btn-forward"  title="Bir adım ilerle">Next ▶</button>
+
+            <!-- Resetma -->
+            <button class="btn btn-ghost"     id="dfa-btn-reset">↺ Reset</button>
+
+            <!-- Hız ayarı — editördekiyle senkron güncellenir -->
+            <div class="speed-control">
+              <label for="dfa-speed-slider">Speed:</label>
+              <input type="range" id="dfa-speed-slider" min="100" max="1500" value="600" step="100" />
+              <span id="dfa-speed-label">600ms</span>
+            </div>
+          </div>
+
+          <!-- DFA sekmesi ilerleme çubuğu -->
+          <div class="progress-bar">
+            <div class="progress-fill" id="dfa-progress-fill"></div>
+          </div>
+        </div>
+
+        <!-- Geçiş tablosu -->
+        <div class="pane pane-dfa-table">
+          <div class="pane-header">
+            <span class="pane-title">DFA Geçiş Tablosu</span>
+          </div>
+          <div class="table-wrapper">
+            <table class="transition-table" id="transition-table"></table>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ─── TAB 3: STATISTICS ──────── -->
+    <section id="tab-stats" class="tab-content">
+      <div class="stats-page">
+
+        <!-- Özet metrik kartları -->
+        <div class="stats-cards">
+          <div class="stat-card">
+            <span class="stat-label">Total Tokens</span>
+            <span class="stat-value" id="stat-total">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Source Lines</span>
+            <span class="stat-value" id="stat-lines">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Unique Lexemes</span>
+            <span class="stat-value" id="stat-unique">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Errors (UNKNOWN)</span>
+            <span class="stat-value stat-error" id="stat-errors">0</span>
+          </div>
+        </div>
+
+        <!-- Tür dağılımı bar grafiği -->
+        <div class="pane pane-chart">
+          <div class="pane-header">
+            <span class="pane-title">Token Type Distribution</span>
+          </div>
+          <div id="bar-chart" class="bar-chart">
+            <span class="placeholder-text">Run an analysis from the Editor tab first.</span>
+          </div>
+        </div>
+
+        <!-- Tam token detay tablosu -->
+        <div class="pane pane-stats-table">
+          <div class="pane-header">
+            <span class="pane-title">Token Details</span>
+          </div>
+          <div class="table-wrapper">
+            <table class="token-table" id="token-table">
+              <thead>
+                <tr><th>#</th><th>Lexeme</th><th>Type</th><th>Line</th><th>Column</th></tr>
+              </thead>
+              <tbody id="token-table-body">
+                <tr><td colspan="5" class="placeholder-text">No data yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Toast bildirimi (ui.js tarafından kullanılır) -->
+  <div id="toast" class="toast"></div>
+
+  <!-- JS modüller — sıra önemli: önce core, sonra UI -->
+  <script src="js/lexer.js"></script>
+  <script src="js/dfa-diagram.js"></script>
+  <script src="js/stats.js"></script>
+  <script src="js/ui.js"></script>
+
+</body>
+</html>
